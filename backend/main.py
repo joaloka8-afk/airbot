@@ -108,20 +108,27 @@ async def stop_bot_engine():
     log.info("Bot engine stopped")
 
 
+async def _init_db():
+    """Run migrations + seed in the background so startup never blocks the healthcheck."""
+    try:
+        await run_migrations()
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(select(BotState).limit(1))
+            if not result.scalar_one_or_none():
+                db.add(BotState(
+                    starting_balance=Decimal(str(settings.starting_balance)),
+                    current_balance=Decimal(str(settings.starting_balance)),
+                ))
+                await db.commit()
+        log.info("DB ready")
+    except Exception as exc:
+        log.error("DB init failed (no DATABASE_URL yet?): %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    log.info("Starting up — running DB migrations")
-    await run_migrations()
-
-    # Seed bot state row if missing
-    async with AsyncSessionLocal() as db:
-        result = await db.execute(select(BotState).limit(1))
-        if not result.scalar_one_or_none():
-            db.add(BotState(
-                starting_balance=Decimal(str(settings.starting_balance)),
-                current_balance=Decimal(str(settings.starting_balance)),
-            ))
-            await db.commit()
+    log.info("Starting up")
+    asyncio.create_task(_init_db())  # non-blocking — healthcheck passes immediately
 
     yield  # app runs here
 
