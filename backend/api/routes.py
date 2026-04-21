@@ -13,6 +13,13 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# ─── Healthcheck (no DB dependency — Railway requires HTTP 200) ───────────────
+
+@router.get("/health")
+async def health():
+    return {"ok": True}
+
+
 # ─── WebSocket ────────────────────────────────────────────────────────────────
 
 @router.websocket("/ws")
